@@ -9,7 +9,7 @@ Note that since it only uses the Pedestal SSE abstractions, it can only support 
 Add a dependency on:
 
 ```
-org.tcrawley/datastar-pedestal-adapter {:mvn/version "<version>"}
+org.tcrawley/datastar-pedestal-adapter {:mvn/version "0.1.5"}
 ```
 
 See the [test](test/org/tcrawley/datastar_pedestal_adapter_test.clj) for usage.
