@@ -1,8 +1,9 @@
 (ns build
   (:refer-clojure :exclude [test])
-  (:require [clojure.tools.deps :as t]
-            [clojure.tools.build.api :as b]
-            [deps-deploy.deps-deploy :as dd]))
+  (:require
+    [clojure.tools.build.api :as b]
+    [clojure.tools.deps :as t]
+    [deps-deploy.deps-deploy :as dd]))
 
 (def lib 'org.tcrawley/datastar-pedestal-adapter)
 (def version (format "0.1.%s" (b/git-count-revs nil)))
@@ -13,24 +14,24 @@
   (let [basis    (b/create-basis {:aliases [:dev]})
         combined (t/combine-aliases basis [:dev])
         cmds     (b/java-command
-                  {:basis basis
-                   :java-opts (:jvm-opts combined)
-                   :main      'clojure.main
-                   :main-args ["-m" "cognitect.test-runner"]})
+                   {:basis basis
+                    :java-opts (:jvm-opts combined)
+                    :main      'clojure.main
+                    :main-args ["-m" "cognitect.test-runner"]})
         {:keys [exit]} (b/process cmds)]
     (when-not (zero? exit) (throw (ex-info "Tests failed" {}))))
   opts)
 
 (defn- pom-template [version]
-  [[:description "FIXME: my new library."]
+  [[:description "A Pedestal Datastar adapter."]
    [:url "https://github.com/tobias/datastar-pedestal-adapter"]
    [:licenses
     [:license
-     [:name "Eclipse Public License"]
-     [:url "http://www.eclipse.org/legal/epl-v10.html"]]]
+     [:name "MIT License"]
+     [:url "https://opensource.org/licenses/MIT"]]]
    [:developers
     [:developer
-     [:name "Toc"]]]
+     [:name "Tobias Crawley"]]]
    [:scm
     [:url "https://github.com/tobias/datastar-pedestal-adapter"]
     [:connection "scm:git:https://github.com/tobias/datastar-pedestal-adapter.git"]
@@ -71,7 +72,9 @@
   opts)
 
 (defn deploy "Deploy the JAR to Clojars." [opts]
+  (build-jar opts)
   (let [{:keys [jar-file] :as opts} (jar-opts opts)]
+    ;; set CLOJARS_USERNAME & CLOJARS_PASSWORD
     (dd/deploy {:installer :remote :artifact (b/resolve-path jar-file)
                 :pom-file (b/pom-path (select-keys opts [:lib :class-dir]))}))
   opts)
