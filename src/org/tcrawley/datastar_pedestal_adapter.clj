@@ -8,7 +8,7 @@
     [starfederation.datastar.clojure.utils :refer [def-clone]]))
 
 (def-clone on-open ac/on-open)
-(def on-client-disconnect ::on-client-disconnect)
+(def-clone on-close ac/on-close)
 (def-clone on-exception ac/on-exception)
 (def-clone default-on-exception ac/default-on-exception)
 
@@ -25,9 +25,11 @@
   Note that the SSE connection stays opened util you close it.
 
   General options:
-  - [[on-open]]: mandatory callback called when the generator is ready to send.
-  - [[on-client-disconnect]]: callback called when the client disconnects. Will be
-    passed the pedestal context.
+  - [[on-open]]: mandatory callback called when the generator is ready to send. 
+    Will be passsed the generator.
+  - [[on-close]]: callback called when the generator is ready to send. 
+    Will be passsed the sse connection, along with a status (either `:server-close` or 
+    `:client-disconnect`).
   - [[on-exception]]: callback called when sending a SSE event throws.
   - [[write-profile]]: write profile for the connection.
     Defaults to [[basic-profile]]
@@ -44,18 +46,19 @@
   [context opts]
   {:pre [(on-open opts)]}
   (let [on-open-cb (on-open opts)
-        on-client-disconnect (on-client-disconnect opts)
         opts (if (write-profile opts)
                opts
-               (assoc opts write-profile basic-profile))]
+               (assoc opts write-profile basic-profile))
+        sse-gen-promise (promise)]
     (pedestal.sse/start-stream
       (fn [event-ch _context]
         (let [send! (impl/->send! event-ch opts)
               sse-gen (impl/->sse-gen event-ch send! opts)]
+          (deliver sse-gen-promise sse-gen)
           (on-open-cb sse-gen)))
       context
       ;; TODO: expose these as options? 
       10 ;; Heartbeat delay, the pedestal default
       10 ;; Core.async buffer size, the pedestal default 
-      {:on-client-disconnect on-client-disconnect})))
+      {:on-client-disconnect (impl/->on-client-disconnect sse-gen-promise)})))
 

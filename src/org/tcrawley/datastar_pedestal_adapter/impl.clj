@@ -64,38 +64,53 @@
       #_(->send-with-output-stream ch write-profile)
       (->send-simple ch write-profile))))
 
+(defn- call-on-close
+  [this reason]
+  (when-some [on-close (.on-close this)]
+    (u/lock! (.lock this) (on-close this reason))))
+
+(defn ->on-client-disconnect
+  [sse-gen-promise]
+  (fn [_pedestal-context]
+    (when (realized? sse-gen-promise)
+      (call-on-close @sse-gen-promise :client-disconnect))))
+
 ;; -----------------------------------------------------------------------------
 ;; SSE gen
 ;; -----------------------------------------------------------------------------
 (deftype SSEGenerator
-         [ch lock send! on-exception]
-  p/SSEGenerator
-  (send-event!
-    [this event-type data-lines opts]
-    (u/lock! lock
-             (try
-               (send! event-type data-lines opts)
-               (catch Exception e
-                 (when (on-exception this e {:sse-gen this
-                                             :event-type event-type
-                                             :data-lines data-lines
-                                             :opts opts})
-                   (p/close-sse! this))
-                 false))))
-  (get-lock [_] lock)
-  (close-sse!
-    [_]
-    (a/close! ch))
-  (sse-gen? [_] true)
+    [ch lock send! on-close on-exception]
+    p/SSEGenerator
+    (send-event!
+      [this event-type data-lines opts]
+      (u/lock! lock
+        (try
+          (send! event-type data-lines opts)
+          (catch Exception e
+            (when (on-exception this e {:sse-gen this
+                                        :event-type event-type
+                                        :data-lines data-lines
+                                        :opts opts})
+              (p/close-sse! this))
+            false))))
+    (get-lock [_] lock)
+    (close-sse!
+      [this]
+      (a/close! ch)
+      (call-on-close this :server-close))
+    (sse-gen? [_] true)
 
-  Closeable
-  (close
-    [this]
-    (p/close-sse! this)))
+    Closeable
+    (close
+      [this]
+      (p/close-sse! this)))
 
 (defn ->sse-gen
   ([ch send!]
    (->sse-gen ch send! {}))
   ([ch send! opts]
-   (SSEGenerator. ch (ReentrantLock.) send! (or (ac/on-exception opts)
-                                                ac/default-on-exception))))
+   (SSEGenerator. ch (ReentrantLock.) send!
+                  (ac/on-close opts)
+                  (or (ac/on-exception opts)
+                      ac/default-on-exception))))
+

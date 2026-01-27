@@ -26,37 +26,41 @@
 (use-fixtures :each stop-pedestal-fixture)
 
 (defn ->interceptor
-  [handler-fn]
+  [handler-fn on-close-fn]
   {:name ::test-interceptor
    :enter (fn [ctx]
             (d*.pedestal/->sse-response
               ctx
-              {d*.pedestal/on-open handler-fn}))})
+              {d*.pedestal/on-close on-close-fn
+               d*.pedestal/on-open  handler-fn}))})
 
 (defn start-pedestal
-  [handler-fn]
+  [handler-fn on-close-fn]
   (stop-pedestal)
   (let [pedestal
         (-> (conn/default-connector-map 8989)
             (conn/with-default-interceptors)
             (conn/with-routes #{["/"
-                                 :get (->interceptor handler-fn)
+                                 :get (->interceptor handler-fn on-close-fn)
                                  :route-name :test]})
             (pedestal.jetty/create-connector nil))]
     (reset! server (conn/start! pedestal))))
 
 (deftest a-test
-  (start-pedestal
-    (fn [sse]
-      (d*/patch-elements! sse "<div>1</div>")
-      (d*/patch-elements-seq! sse ["<div>2</div>" "<div>3</div>"])
-      (d*/patch-signals! sse (json/encode {:$abc true}))
-      (d*/close-sse! sse)))
+  (let [closed-p (promise)]
+    (start-pedestal
+     (fn [sse]
+       (d*/patch-elements! sse "<div>1</div>")
+       (d*/patch-elements-seq! sse ["<div>2</div>" "<div>3</div>"])
+       (d*/patch-signals! sse (json/encode {:$abc true}))
+       (d*/close-sse! sse))
+     (fn [_ reason]
+       (deliver closed-p reason)))
 
-  (let [response (hc/get "http://localhost:8989/")]
-    (is (match?
-          {:body
-           "event: datastar-patch-elements
+    (let [response (hc/get "http://localhost:8989/")]
+      (is (match?
+           {:body
+            "event: datastar-patch-elements
 data: elements <div>1</div>
 
 event: datastar-patch-elements
@@ -67,6 +71,8 @@ event: datastar-patch-signals
 data: signals {\"$abc\":true}
 
 "
-           :content-type :text/event-stream
-           :status 200}
-          response))))
+            :content-type :text/event-stream
+            :status 200}
+           response))
+
+      (is (= :server-close (deref closed-p 1000 ::timeout))))))
